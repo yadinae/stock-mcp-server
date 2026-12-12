@@ -52,11 +52,15 @@ logger = logging.getLogger("run_funnel")
 
 # --- jev audit (opt-in) -------------------------------------------------
 # Optional Jev (TypeSafe System One) cross-check of veto decisions:
-# each VETO is scored (0-10) on conviction; score < USE_JEV_VETO_FLOOR
-# downgrades back to PASS (guards against over-veto). Jev call failures
+# each VETO is scored (0-4) on conviction; score < USE_JEV_VETO_FLOOR
+# Veto cross-check: a decision-model conviction score below the floor downgrades a
+# VETO back to PASS (guards against over-veto). Jev call failures
 # are logged, not fatal — LLM audit decisions stand as-is.
+# NOTE: the criteria array below defines a 0-4 scale (5 levels), NOT 0-10 as the old
+# comment claimed. With OpenLLM decision models (2026-12-12) scores land ~1.3-3.2,
+# so the floor was retuned 4 -> 2.5: 4 meant "veto only survives a perfect 4/4".
 USE_JEV_AUDIT = os.getenv("USE_JEV_AUDIT", "0") == "1"
-USE_JEV_VETO_FLOOR = float(os.getenv("USE_JEV_VETO_FLOOR", "4"))
+USE_JEV_VETO_FLOOR = float(os.getenv("USE_JEV_VETO_FLOOR", "2.5"))
 
 
 def jev_cross_check(audit_result):

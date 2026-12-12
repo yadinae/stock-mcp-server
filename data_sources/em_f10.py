@@ -307,3 +307,12 @@ def get_xdxr_info(code: str) -> dict:
         return {"code": code, "count": len(records), "records": records, "source": "eastmoney_f10"}
     except (httpx.HTTPError, httpx.RequestError) as e:
         return {"error": str(e), "code": code}
+
+# ── TDX 兼容别名 ────────────────────────────────────────────────
+# 其他模块（tools/handlers/debate.py 等）按通达信命名调用，这里把真实实现
+# 挂上同名别名。2026-12-12 补：docstring 一直声称提供这三个名字但从未定义，
+# 导致 debate_multiagent 数据底稿 AttributeError 直接炸掉整场辩论。
+get_tdx_company_info = get_company_profile
+get_tdx_finance_info = get_company_financials
+get_tdx_xdxr_info = get_xdxr_info
+

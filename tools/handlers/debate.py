@@ -90,7 +90,7 @@ def _build_fact_dossier(code: str, stock_name: str = "") -> dict:
         ("fund_flow", lambda: _safe_call(
             "data_sources.em_fundflow", "get_fund_flow_120d", code)),
         ("boards", lambda: _safe_call(
-            "data_sources.em_f10", "get_stock_boards", code)),
+            "data_sources.em_market", "get_stock_boards", code)),
     ]:
         try:
             extra[tool_name] = fn()
@@ -120,11 +120,15 @@ def _build_fact_dossier(code: str, stock_name: str = "") -> dict:
 
 
 def _safe_call(module_name: str, func_name: str, *args, **kwargs):
-    """安全调用数据模块函数"""
+    """安全调用数据模块函数 — 任何失败（缺模块/缺函数/数据源坏响应）只降级为 error dict，不炸掉整场辩论"""
     import importlib
-    mod = importlib.import_module(module_name)
-    fn = getattr(mod, func_name)
-    return fn(*args, **kwargs)
+    try:
+        mod = importlib.import_module(module_name)
+        fn = getattr(mod, func_name)
+        return fn(*args, **kwargs)
+    except Exception as e:  # noqa: BLE001 — 底稿是可选上下文，宁可缺一项也不中断
+        logger.warning("dossier: %s.%s unavailable: %s", module_name, func_name, e)
+        return {"error": f"{module_name}.{func_name}: {type(e).__name__}: {e}"}
 
 
 def _summarize_kline(records: list) -> dict:

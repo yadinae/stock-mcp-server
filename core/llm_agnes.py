@@ -2,6 +2,9 @@
 LLM 适配器 — 为 AI 审计员/辩论模块提供 LLM 调用能力
 
 配置来源: ~/.hermes/scripts/llm_provider.json（与雪球定时任务共享）
+API key 不落在配置文件里：api_key_source="secrets.json:<key>" 从中央 secrets 读，
+api_key_env 指定的环境变量优先覆盖。
+2026-12-12: 旧机硬编码 /home/agentuser 路径改为按 HERMES_HOME/$HOME 解析。
 """
 from __future__ import annotations
 
@@ -14,27 +17,68 @@ import httpx
 
 logger = logging.getLogger("stock-mcp.llm_agnes")
 
-_PROVIDER_CONFIG = "/home/agentuser/.hermes/scripts/llm_provider.json"
-_PROVIDER_CONFIG_FALLBACK = "/home/agentuser/.hermes/scripts/xueqiu_articles/llm_config.json"
+_HERMES_HOME = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+_PROVIDER_CONFIG = os.environ.get("LLM_PROVIDER_CONFIG",
+                                  f"{_HERMES_HOME}/scripts/llm_provider.json")
+_PROVIDER_CONFIG_FALLBACK = f"{_HERMES_HOME}/scripts/xueqiu_articles/llm_config.json"
+_SECRETS_PATH = os.environ.get("HERMES_SECRETS_PATH", f"{_HERMES_HOME}/secrets.json")
+
+# Agnes (CN endpoint) is the provider of record on this host.
+_DEFAULT_BASE_URL = "https://api.agnes-ai.cn/v1"
+_DEFAULT_MODEL = "agnes-3.0-flash"
+
+
+def _secret_value(ref: str) -> str:
+    """Resolve a "secrets.json:<key>" reference against the central secrets file."""
+    if not ref.startswith("secrets.json:"):
+        return ""
+    key = ref.split(":", 1)[1].strip()
+    try:
+        with open(_SECRETS_PATH) as f:
+            return json.load(f).get(key, "") or ""
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning("llm_agnes: cannot read %s from secrets: %s", key, e)
+        return ""
+
+
+def _resolve_api_key(provider: dict) -> str:
+    """inline api_key > secrets.json reference > env override.
+
+    secrets wins over AGNES_API_KEY on purpose: the root .env value on this host is
+    rejected by api.agnes-ai.cn, while secrets.json:agnes_api_key is verified live.
+    """
+    if provider.get("api_key"):
+        return provider["api_key"]
+    from_secret = _secret_value(provider.get("api_key_source", ""))
+    if from_secret:
+        return from_secret
+    for var in (provider.get("api_key_env"), "AGNES_API_KEY"):
+        if var and os.environ.get(var):
+            return os.environ[var]
+    return ""
 
 
 def _load_provider() -> dict:
     """加载统一 LLM provider 配置"""
     for path in (_PROVIDER_CONFIG, _PROVIDER_CONFIG_FALLBACK):
         if os.path.exists(path):
-            with open(path) as f:
-                return json.load(f)
+            try:
+                with open(path) as f:
+                    return json.load(f)
+            except (OSError, json.JSONDecodeError) as e:
+                logger.warning("llm_agnes: bad provider config %s: %s", path, e)
+    logger.warning("llm_agnes: no provider config found, using Agnes defaults")
     return {
-        "base_url": os.environ.get("LLM_BASE_URL", "https://apihub.agnes-ai.com/v1"),
-        "api_key": os.environ.get("AGNES_API_KEY", ""),
-        "model": os.environ.get("LLM_MODEL", "agnes-2.0-flash"),
+        "base_url": os.environ.get("LLM_BASE_URL", _DEFAULT_BASE_URL),
+        "api_key_env": "AGNES_API_KEY",
+        "model": os.environ.get("LLM_MODEL", _DEFAULT_MODEL),
     }
 
 
 _PROVIDER = _load_provider()
 LLM_API_URL = _PROVIDER["base_url"].rstrip("/") + "/chat/completions"
-LLM_API_KEY = _PROVIDER.get("api_key", "")
-LLM_MODEL = _PROVIDER.get("model", "agnes-2.0-flash")
+LLM_API_KEY = _resolve_api_key(_PROVIDER)
+LLM_MODEL = os.environ.get("LLM_MODEL") or _PROVIDER.get("model", _DEFAULT_MODEL)
 
 
 def agnes_llm_call(

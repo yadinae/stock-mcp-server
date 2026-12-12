@@ -43,6 +43,7 @@ def _load_budget() -> dict:
 
 def _save_budget(data: dict) -> None:
     tmp = _BUDGET_FILE.with_suffix(".tmp")
+    tmp.parent.mkdir(parents=True, exist_ok=True)  # fresh install: dir may not exist yet
     tmp.write_text(json.dumps(data, ensure_ascii=False))
     tmp.replace(_BUDGET_FILE)
 
